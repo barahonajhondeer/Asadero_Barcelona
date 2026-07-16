@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Login - Asadero El Barcelona</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: linear-gradient(135deg, #c31432, #240b36); height: 100vh; display: flex; justify-content: center; align-items: center; margin: 0; }
+        .login-card { background: white; padding: 30px 40px; border-radius: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); width: 100%; max-width: 380px; text-align: center; position: relative; }
+        
+        /* Contenedor circular para tu logotipo local */
+        .logo-container { width: 90px; height: 90px; background: white; border-radius: 50%; margin: 0 auto 15px auto; display: flex; justify-content: center; align-items: center; border: 4px solid #f1c40f; box-shadow: 0 4px 8px rgba(0,0,0,0.2); overflow: hidden; }
+        .logo-container img { width: 90%; height: 90%; object-fit: contain; }
+        
+        h2 { color: #c31432; margin: 0 0 25px 0; font-size: 22px; text-transform: uppercase; letter-spacing: 1px; }
+        label { display: block; text-align: left; color: #34495e; font-weight: bold; margin-bottom: 5px; font-size: 14px; }
+        input { width: 100%; padding: 12px; margin-bottom: 20px; border: 1px solid #ccd1d1; border-radius: 8px; box-sizing: border-box; font-size: 16px; background-color: #fcfcfc; }
+        button { background: #c31432; color: white; border: none; padding: 14px; width: 100%; border-radius: 8px; font-weight: bold; font-size: 16px; cursor: pointer; transition: background 0.2s; box-shadow: 0 4px 6px rgba(195,20,50,0.3); }
+        button:hover { background: #a11028; }
+    </style>
+</head>
+<body>
+
+    <div class="login-card">
+        <div class="logo-container">
+            <img src="img/foto.png" alt="Logo Barcelona">
+        </div>
+        
+        <h2>Asadero El Barcelona<br><span style="font-size: 14px; color: #7f8c8d; font-weight: normal;">Control de Acceso</span></h2>
+        
+        <form action="auth.php" method="POST">
+            <label>Usuario del Personal:</label>
+            <input type="text" name="usuario" placeholder="Ej: mesero1" required>
+            
+            <label>Contraseña:</label>
+            <input type="password" name="contrasena" placeholder="••••••••" required>
+            
+            <button type="submit">Ingresar al Sistema</button>
+        </form>
+    </div>
+
+</body>
+</html>

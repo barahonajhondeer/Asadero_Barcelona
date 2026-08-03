@@ -7,7 +7,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     $contrasena = $_POST['contrasena'];
     $rol = $_POST['rol'];
 
-    // NOTA PARA LA UNIVERSITARIA: Revisar si en phpMyAdmin la columna se llama 'nombre'
+
     $query = "INSERT INTO usuarios (nombre, usuario, contrasena, rol) VALUES ('$nombre', '$usuario', '$contrasena', '$rol')";
     
     if (mysqli_query($conexion, $query)) {

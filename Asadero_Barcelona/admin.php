@@ -1,240 +1,136 @@
 <?php
-// ==========================================
-// 1. ACTUADORES DE ERRORES (EVITA LA PANTALLA EN BLANCO)
-// ==========================================
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
+if (session_status() === PHP_SESSION_NONE) { session_start(); }
+if (!isset($_SESSION['usuario'])) { header("Location: login.html"); exit(); }
 
-// ==========================================
-// 2. CONEXIÓN A LA BASE DE DATOS
-// ==========================================
-include 'conexion.php'; 
+$conexion = new mysqli("localhost", "root", "", "asadero_barcelona");
+if ($conexion->connect_error) { die("Error de conexión: " . $conexion->connect_error); }
 
-// ==========================================
-// 3. PROCESAR ACCIÓN DE DESPACHAR (HU-05)
-// ==========================================
-// Si el parrillero hace clic en "Despachar", se actualiza la hora de entrega y el estado
-if (isset($_GET['despachar_id'])) {
-    $id_pedido = intval($_GET['despachar_id']);
-    $hora_actual = date('Y-m-d H:i:s');
-    
-    // Cambiamos el estado a 'Despachado' y guardamos la hora exacta de finalización
-    $sql_update = "UPDATE pedidos SET estado = 'Despachado', hora_entrega = '$hora_actual' WHERE id = $id_pedido";
-    mysqli_query($conexion, $sql_update);
-    
-    // Redireccionar para limpiar la URL
-    header("Location: admin.php");
-    exit();
-}
-
-// ==========================================
-// 4. CONSULTA DE PEDIDOS PENDIENTES
-// ==========================================
-// Traemos solo los pedidos que están en cola ('Pendiente' o 'En preparación')
-$sql_pedidos = "SELECT * FROM pedidos WHERE estado = 'Pendiente' OR estado = 'En preparación' ORDER BY hora_creacion ASC";
-$resultado_pedidos = mysqli_query($conexion, $sql_pedidos);
+$sql_pendientes = "SELECT * FROM pedidos WHERE estado = 'pendiente' OR estado IS NULL OR estado = 'en proceso' ORDER BY id ASC";
+$resultado = $conexion->query($sql_pendientes);
+$total_pendientes = $resultado ? $resultado->num_rows : 0;
 ?>
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Monitor de Cocina - Asadero El Barcelona</title>
+    <title>Monitor Cocina - Asadero Barcelona</title>
     <style>
-        /* Estilos Generales */
-        body {
-            font-family: 'Arial', sans-serif;
-            background-color: #f4f6f9;
-            margin: 0;
-            padding: 20px;
-            color: #333;
+        * { box-sizing: border-box; font-family: Arial, sans-serif; margin: 0; padding: 0; }
+        body { background-color: #f4f6f9; color: #333; padding: 20px; }
+
+        .navbar {
+            background-color: #2c3e50; color: white; padding: 15px 20px;
+            display: flex; justify-content: space-between; align-items: center;
+            border-radius: 8px; margin-bottom: 25px;
         }
-        h1 {
-            text-align: center;
-            color: #c92127; /* Rojo Barcelona */
-            margin-bottom: 30px;
-            text-transform: uppercase;
-            letter-spacing: 1px;
+        .navbar a {
+            color: white; text-decoration: none; padding: 8px 14px;
+            border-radius: 4px; background-color: #34495e; font-weight: bold; margin-left: 5px;
         }
+        .navbar a.btn-reporte { background-color: #8b0000; }
+        .navbar a.btn-salir { background-color: #e74c3c; }
+
+        .titulo-seccion { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .titulo-seccion h1 { font-size: 28px; color: #2c3e50; }
+        .btn-probar { background-color: #f39c12; color: white; border: none; padding: 10px 15px; border-radius: 6px; font-weight: bold; cursor: pointer; }
+
+        .grid-comandas {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px;
+        }
+        .card-comanda {
+            background: white; border-radius: 10px; padding: 20px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.08); border-left: 6px solid #f39c12;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .card-header h3 { font-size: 20px; color: #2c3e50; }
         
-        /* Contenedor de Tarjetas */
-        .contenedor-pedidos {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-            gap: 20px;
-            max-width: 1200px;
-            margin: 0 auto;
-        }
-
-        /* Tarjeta de Pedido */
-        .tarjeta-pedido {
-            background-color: #fff;
-            border-radius: 12px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
-            padding: 20px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            border-top: 8px solid #2ecc71; /* Por defecto verde */
-            transition: transform 0.2s;
-        }
-        .tarjeta-pedido:hover {
-            transform: translateY(-5px);
-        }
-
-        /* Cabecera de la tarjeta */
-        .tarjeta-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-bottom: 1px solid #eee;
-            padding-bottom: 10px;
-            margin-bottom: 15px;
-        }
-        .mesa-num {
-            font-size: 1.3rem;
-            font-weight: bold;
-            color: #2c3e50;
-        }
-
-        /* Estilos de los Tiempos (Semáforo) */
-        .tiempo-badge {
-            padding: 6px 12px;
-            border-radius: 20px;
-            font-weight: bold;
-            font-size: 0.85rem;
-            color: white;
-        }
-
-        /* Clases de estado del Semáforo */
-        .tiempo-normal {
-            background-color: #2ecc71; /* Verde */
-        }
-        .tiempo-alerta {
-            background-color: #e67e22; /* Naranja */
-        }
-        .tiempo-critico {
-            background-color: #e74c3c; /* Rojo */
-            animation: parpadeo 1s infinite alternate;
-        }
-
-        /* Animación para el rojo parpadeante */
-        @keyframes parpadeo {
-            from { opacity: 1; }
-            to { opacity: 0.5; }
-        }
-
-        /* Detalles del Pedido */
-        .detalles-pedido {
-            font-size: 1.1rem;
-            line-height: 1.6;
-            margin-bottom: 20px;
-            min-height: 80px;
-        }
-        .comentario {
-            font-style: italic;
-            color: #7f8c8d;
-            font-size: 0.95rem;
-            margin-top: 8px;
-            background: #f9f9f9;
-            padding: 5px;
-            border-left: 3px solid #ccc;
-        }
-
-        /* Botón Despachar */
+        .card-body { margin-bottom: 15px; }
+        .card-body .num-comanda { font-weight: bold; font-size: 15px; color: #444; }
+        .card-body .detalle { margin-top: 8px; font-size: 14px; color: #666; }
+        .card-body .pago { margin-top: 8px; font-size: 13px; font-weight: bold; color: #0056b3; }
+        
         .btn-despachar {
-            display: block;
-            text-align: center;
-            background-color: #2c3e50;
-            color: white;
-            text-decoration: none;
-            padding: 10px;
-            border-radius: 6px;
-            font-weight: bold;
-            transition: background 0.2s;
+            width: 100%; background-color: #27ae60; color: white; border: none;
+            padding: 12px; border-radius: 6px; font-weight: bold; font-size: 15px;
+            cursor: pointer; transition: background 0.2s;
         }
-        .btn-despachar:hover {
-            background-color: #c92127; /* Cambia a rojo al pasar el mouse */
-        }
-
-        .sin-pedidos {
-            text-align: center;
-            grid-column: 1 / -1;
-            font-size: 1.2rem;
-            color: #7f8c8d;
-            padding: 50px;
-        }
+        .btn-despachar:hover { background-color: #219150; }
     </style>
 </head>
 <body>
 
-    <h1>Monitor de Cocina y Despacho - Asadero "El Barcelona"</h1>
+    <nav class="navbar">
+        <div>👨‍🍳 <strong>Monitor Cocina</strong> | Usuario: <?php echo htmlspecialchars($_SESSION['usuario']); ?></div>
+        <div>
+            <a href="historial.php" class="btn-reporte">📊 Ver Reporte de Ventas</a>
+            <a href="pedidos.php">📋 Tomar Pedido</a>
+            <a href="logout.php" class="btn-salir">🚪 Salir</a>
+        </div>
+    </nav>
 
-    <div class="contenedor-pedidos">
-        <?php
-        if (mysqli_num_rows($resultado_pedidos) > 0) {
-            while ($pedido = mysqli_fetch_assoc($resultado_pedidos)) {
-                
-                // ----------------------------------------------------
-                // CÁLCULO DE MINUTOS TRANSCURRIDOS (Semáforo)
-                // ----------------------------------------------------
-                $hora_creacion = strtotime($pedido['hora_creacion']); // Hora en que el mesero envió la comanda
-                $hora_actual = time(); // Hora del servidor en este instante
-                
-                // Diferencia en segundos dividida para 60 para obtener los minutos
-                $minutos_transcurridos = floor(($hora_actual - $hora_creacion) / 60);
-
-                // Clasificación de colores por tiempos:
-                if ($minutos_transcurridos < 10) {
-                    $clase_semaforo = 'tiempo-normal';  // Verde
-                    $borde_tarjeta = '#2ecc71';
-                } elseif ($minutos_transcurridos >= 10 && $minutos_transcurridos < 20) {
-                    $clase_semaforo = 'tiempo-alerta';   // Naranja
-                    $borde_tarjeta = '#e67e22';
-                } else {
-                    $clase_semaforo = 'tiempo-critico';  // Rojo Parpadeante
-                    $borde_tarjeta = '#e74c3c';
-                }
-                ?>
-                
-                <!-- Tarjeta del Pedido Individual -->
-                <div class="tarjeta-pedido" style="border-top: 8px solid <?php echo $borde_tarjeta; ?>;">
-                    <div>
-                        <div class="tarjeta-header">
-                            <span class="mesa-num">Mesa #<?php echo $pedido['mesa']; ?></span>
-                            <!-- Aquí se pinta el color según el semáforo de tiempo -->
-                            <span class="tiempo-badge <?php echo $clase_semaforo; ?>">
-                                Hace <?php echo $minutos_transcurridos; ?> min
-                            </span>
-                        </div>
-                        
-                        <div class="detalles-pedido">
-                            <strong>Productos:</strong><br>
-                            <?php echo nl2br($pedido['productos']); ?>
-                            
-                            <?php if (!empty($pedido['comentario'])): ?>
-                                <div class="comentario">
-                                    <strong>Nota:</strong> "<?php echo $pedido['comentario']; ?>"
-                                </div>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                    
-                    <!-- Acción para Despachar el Pedido -->
-                    <a href="admin.php?despachar_id=<?php echo $pedido['id']; ?>" class="btn-despachar" onclick="return confirm('¿Confirmar que el pedido de la Mesa <?php echo $pedido['mesa']; ?> está listo para despachar?');">
-                        Marcar como Listo / Despachar
-                    </a>
-                </div>
-
-                <?php
-            }
-        } else {
-            echo '<div class="sin-pedidos">No hay comandas activas en la cola de cocina. ¡Excelente trabajo! 😊</div>';
-        }
-        ?>
+    <div class="titulo-seccion">
+        <h1>👨‍🍳 Comandas Pendientes en Cocina</h1>
+        <button onclick="reproducirTimbreManualmente()" class="btn-probar">🔔 Probar Sonido</button>
     </div>
 
+    <div class="grid-comandas">
+        <?php if ($resultado && $resultado->num_rows > 0): ?>
+            <?php while($p = $resultado->fetch_assoc()): 
+                $num_mesa = isset($p['mesa']) ? $p['mesa'] : (isset($p['numero_mesa']) ? $p['numero_mesa'] : '1');
+                $ubicacion = (strpos(strtolower($num_mesa), 'mesa') !== false) ? $num_mesa : "Mesa #" . $num_mesa;
+                $detalle = isset($p['detalles']) ? $p['detalles'] : (isset($p['descripcion']) ? $p['descripcion'] : 'Sin detalle');
+                $metodo = isset($p['metodo_pago']) ? $p['metodo_pago'] : 'Efectivo';
+            ?>
+                <div class="card-comanda">
+                    <div>
+                        <div class="card-header">
+                            <h3><?php echo htmlspecialchars($ubicacion); ?></h3>
+                        </div>
+                        <div class="card-body">
+                            <p class="num-comanda">Comanda #<?php echo $p['id']; ?></p>
+                            <p class="detalle"><?php echo htmlspecialchars($detalle); ?></p>
+                            <p class="pago">💳 Pago: <?php echo htmlspecialchars($metodo); ?></p>
+                        </div>
+                    </div>
+                    <form action="despachar.php" method="POST" style="margin-top: 15px;">
+                        <input type="hidden" name="id_pedido" value="<?php echo $p['id']; ?>">
+                        <button type="submit" class="btn-despachar">✅ Marcar Listo / Despachar</button>
+                    </form>
+                </div>
+            <?php endwhile; ?>
+        <?php else: ?>
+            <p style="grid-column: 1/-1; color: #7f8c8d; font-size: 16px;">No hay comandas pendientes en cocina. 🎉</p>
+        <?php endif; ?>
+    </div>
+
+    <!-- AUDIO DEL TIMBRE DE CAMPANA -->
+    <audio id="sonidoTimbre" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3" preload="auto"></audio>
+
+    <script>
+        // Función para probar el botón manualmente
+        function reproducirTimbreManualmente() {
+            let timbre = document.getElementById("sonidoTimbre");
+            if (timbre) { timbre.play(); }
+        }
+
+        // Detectar si se acaba de enviar un pedido nuevo para activar el timbre
+        document.addEventListener("DOMContentLoaded", function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            
+            if (urlParams.get('nuevo') === '1') {
+                let timbre = document.getElementById("sonidoTimbre");
+                if (timbre) {
+                    timbre.play().catch(function(error) {
+                        console.log("Audio bloqueado por el navegador. Haz un clic en la pantalla para activar el sonido.");
+                    });
+                }
+
+                // Limpiar la URL sin recargar
+                window.history.replaceState({}, document.title, window.location.pathname);
+            }
+        });
+    </script>
 </body>
 </html>

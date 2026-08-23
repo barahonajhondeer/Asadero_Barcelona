@@ -1,196 +1,164 @@
 <?php
 if (session_status() === PHP_SESSION_NONE) { session_start(); }
-if (!isset($_SESSION['usuario'])) { header("Location: login.html"); exit(); }
+include('conexion.php');
+if (!isset($conn) && isset($conexion)) { $conn = $conexion; }
 
-$conexion = new mysqli("localhost", "root", "", "asadero_barcelona");
-if ($conexion->connect_error) { die("Error de conexión: " . $conexion->connect_error); }
+if (!isset($_SESSION['usuario_logueado'])) {
+    header("Location: login.php");
+    exit();
+}
 
-// Productos por defecto según tu diseño visual
-$productos = [
-    ["nombre" => "Pollo Entero + Papas", "precio" => 13.00, "imagen" => "https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?w=400"],
-    ["nombre" => "Medio Pollo + Papas", "precio" => 7.00, "imagen" => "https://images.unsplash.com/photo-1626645738196-c2a7c87a8f58?w=400"],
-    ["nombre" => "1/4 de Pollo Asado", "precio" => 4.00, "imagen" => "https://images.unsplash.com/photo-1532550907401-a500c9a57435?w=400"],
-    ["nombre" => "Arroz, Menestra y Pollo", "precio" => 5.50, "imagen" => "https://images.unsplash.com/photo-1544025162-d76694265947?w=400"],
-    ["nombre" => "Papas Fritas Fam.", "precio" => 2.50, "imagen" => "https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=400"],
-    ["nombre" => "Ensalada Fresca", "precio" => 2.00, "imagen" => "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=400"],
-    ["nombre" => "Gaseosa 1.5L", "precio" => 2.50, "imagen" => "https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=400"],
-    ["nombre" => "Jugo Natural (Vaso)", "precio" => 1.50, "imagen" => "https://images.unsplash.com/photo-1613478223719-2ab802602423?w=400"]
-];
+if (!isset($_SESSION['carrito'])) { $_SESSION['carrito'] = array(); }
+
+// 1. AGREGAR AL CARRITO
+if (isset($_POST['agregar_carrito'])) {
+    $id = intval($_POST['id_producto']);
+    $cant = intval($_POST['cantidad']);
+    $res = mysqli_query($conn, "SELECT * FROM productos WHERE id = $id");
+    if ($res && $prod = mysqli_fetch_assoc($res)) {
+        if ($prod['stock'] >= $cant) {
+            if (isset($_SESSION['carrito'][$id])) {
+                $_SESSION['carrito'][$id]['cantidad'] += $cant;
+            } else {
+                $_SESSION['carrito'][$id] = array('nombre' => $prod['nombre'], 'precio' => $prod['precio'], 'cantidad' => $cant);
+            }
+        }
+    }
+    header("Location: pedidos.php");
+    exit();
+}
+
+// 2. ELIMINAR ITEM
+if (isset($_GET['eliminar_item'])) {
+    unset($_SESSION['carrito'][intval($_GET['eliminar_item'])]);
+    header("Location: pedidos.php");
+    exit();
+}
+
+// 3. CONFIRMAR VENTA
+if (isset($_POST['finalizar_compra']) && !empty($_SESSION['carrito'])) {
+    $cliente = mysqli_real_escape_string($conn, $_POST['cliente']);
+    $mesa = mysqli_real_escape_string($conn, $_POST['mesa']);
+    $metodo_pago = mysqli_real_escape_string($conn, $_POST['metodo_pago']);
+    $monto_recibido = floatval($_POST['monto_recibido']);
+    $total = 0;
+
+    foreach ($_SESSION['carrito'] as $item) { $total += $item['precio'] * $item['cantidad']; }
+
+    if ($monto_recibido >= $total || $metodo_pago !== 'Efectivo') {
+        if ($metodo_pago !== 'Efectivo') { $monto_recibido = $total; }
+        $cambio = $monto_recibido - $total;
+
+        $sql_pedido = "INSERT INTO pedidos (cliente, mesa, total, metodo_pago, estado) VALUES ('$cliente', '$mesa', '$total', '$metodo_pago', 'Pendiente')";
+        if (mysqli_query($conn, $sql_pedido)) {
+            $id_pedido = mysqli_insert_id($conn);
+            foreach ($_SESSION['carrito'] as $id_prod => $item) {
+                $cant = intval($item['cantidad']);
+                $precio = floatval($item['precio']);
+                mysqli_query($conn, "INSERT INTO detalle_pedidos (id_pedido, id_producto, cantidad, precio) VALUES ('$id_pedido', '$id_prod', '$cant', '$precio')");
+                mysqli_query($conn, "UPDATE productos SET stock = stock - $cant WHERE id = $id_prod");
+            }
+            $_SESSION['ultimo_pago'] = array('monto_recibido' => $monto_recibido, 'cambio' => $cambio, 'metodo' => $metodo_pago);
+            unset($_SESSION['carrito']);
+            header("Location: nota_venta.php?id=$id_pedido");
+            exit();
+        }
+    }
+}
+
+$productos = mysqli_query($conn, "SELECT * FROM productos WHERE stock > 0 ORDER BY id ASC");
 ?>
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Asadero El Barcelona - Menú de Mesero</title>
+    <title>Tomar Pedido - Asadero Barcelona</title>
     <style>
-        * { box-sizing: border-box; font-family: Arial, sans-serif; margin: 0; padding: 0; }
-        body { background-color: #f4f6f9; color: #333; padding-bottom: 30px; }
-
-        /* BARRA SUPERIOR ROJA */
-        .top-bar {
-            background-color: #a71d2a; color: white; padding: 12px 25px;
-            display: flex; justify-content: space-between; align-items: center;
-        }
-        .top-bar .title { font-size: 20px; font-weight: bold; display: flex; align-items: center; gap: 8px; }
-        .top-bar .user-info { display: flex; align-items: center; gap: 15px; font-size: 14px; }
-        .btn-logout {
-            background-color: white; color: #a71d2a; text-decoration: none;
-            padding: 6px 14px; border-radius: 4px; font-weight: bold; font-size: 13px;
-        }
-
-        /* CONTENEDOR PRINCIPAL */
-        .main-layout {
-            max-width: 1280px; margin: 20px auto; padding: 0 15px;
-            display: grid; grid-template-columns: 1fr 360px; gap: 20px;
-        }
-
-        .section-title { font-size: 18px; font-weight: bold; color: #212529; margin-bottom: 15px; display: flex; align-items: center; gap: 8px; }
-
-        /* GRID DE PRODUCTOS */
-        .products-grid {
-            display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px;
-        }
-        .product-card {
-            background: white; border-radius: 8px; padding: 12px;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.06); text-align: center;
-            display: flex; flex-direction: column; justify-content: space-between;
-        }
-        .product-card img { width: 100%; height: 110px; object-fit: cover; border-radius: 6px; margin-bottom: 8px; }
-        .product-card h4 { font-size: 14px; color: #212529; font-weight: bold; margin-bottom: 4px; }
-        .product-card .price { color: #a71d2a; font-weight: bold; font-size: 14px; margin-bottom: 8px; }
-        
-        .btn-add {
-            background-color: #0056b3; color: white; border: none; padding: 8px;
-            border-radius: 4px; font-weight: bold; cursor: pointer; font-size: 13px;
-            width: 100%; transition: background 0.2s;
-        }
-        .btn-add:hover { background-color: #004085; }
-
-        /* PANEL DE RESUMEN DER */
-        .summary-card {
-            background: white; border-radius: 8px; padding: 20px;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.06); height: fit-content;
-        }
-        .summary-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
-        .summary-header h3 { color: #8b0000; font-size: 18px; }
-        
-        .btn-limpiar {
-            background-color: #dc3545; color: white; border: none; padding: 4px 10px;
-            border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer;
-        }
-
-        .form-group { margin-bottom: 15px; }
-        .form-group label { display: block; font-size: 13px; font-weight: bold; color: #495057; margin-bottom: 5px; }
-        .form-group select, .form-group textarea, .form-group input {
-            width: 100%; padding: 8px 10px; border: 1px solid #ced4da; border-radius: 4px; font-size: 13px;
-        }
-        .form-group textarea { height: 100px; resize: none; }
-
-        .btn-submit {
-            width: 100%; background-color: #28a745; color: white; border: none;
-            padding: 12px; border-radius: 6px; font-weight: bold; font-size: 15px;
-            cursor: pointer; transition: background 0.2s;
-        }
-        .btn-submit:hover { background-color: #218838; }
-
-        @media (max-width: 992px) {
-            .products-grid { grid-template-columns: repeat(2, 1fr); }
-            .main-layout { grid-template-columns: 1fr; }
-        }
+        * { box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f8f9fa; }
+        .flex-container { display: flex; gap: 20px; }
+        .menu-container { flex: 2; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 15px; }
+        .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; text-align: center; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
+        .card img { width: 100%; height: 110px; object-fit: cover; border-radius: 6px; }
+        .cart-container { flex: 1; border: 1px solid #ddd; padding: 20px; border-radius: 8px; background: #fff; height: fit-content; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border-bottom: 1px solid #eee; padding: 8px 4px; text-align: left; }
+        .input-text, select { width: 100%; padding: 8px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 4px; }
+        .btn { padding: 8px 12px; border: none; cursor: pointer; color: white; border-radius: 4px; font-weight: bold; width: 100%; }
+        .btn-green { background-color: #28a745; }
+        .btn-red { background-color: #dc3545; padding: 3px 6px; text-decoration: none; font-size: 12px; color: white; border-radius: 3px; }
     </style>
 </head>
 <body>
+    <?php include('menu_nav.php'); ?>
 
-    <!-- BARRA DE NAVEGACIÓN -->
-    <div class="top-bar">
-        <div class="title">🍗 Asadero El Barcelona - Menú de Mesero</div>
-        <div class="user-info">
-            <span>👤 Mesero: <strong><?php echo htmlspecialchars($_SESSION['usuario']); ?></strong></span>
-            <a href="logout.php" class="btn-logout">🚪 Cerrar Sesión</a>
-        </div>
-    </div>
-
-    <!-- CONTENIDO -->
-    <div class="main-layout">
-        
-        <!-- CATÁLOGO DE PRODUCTOS (IZQUIERDA) -->
-        <div>
-            <div class="section-title">🍽️ Seleccionar Productos del Menú</div>
-            <div class="products-grid">
-                <?php foreach($productos as $p): ?>
-                    <div class="product-card">
-                        <div>
-                            <img src="<?php echo $p['imagen']; ?>" alt="<?php echo $p['nombre']; ?>">
-                            <h4><?php echo $p['nombre']; ?></h4>
-                            <div class="price">$<?php echo number_format($p['precio'], 2); ?></div>
-                        </div>
-                        <button type="button" class="btn-add" onclick="agregarProducto('<?php echo $p['nombre']; ?>')">+ Agregar</button>
+    <div class="flex-container">
+        <div class="menu-container">
+            <?php if ($productos && mysqli_num_rows($productos) > 0): ?>
+                <?php while ($p = mysqli_fetch_assoc($productos)): ?>
+                <div class="card">
+                    <div>
+                        <?php $foto = (!empty($p['imagen']) && file_exists('img/' . $p['imagen'])) ? 'img/' . $p['imagen'] : 'https://via.placeholder.com/150'; ?>
+                        <img src="<?= $foto ?>">
+                        <h4 style="margin: 5px 0;"><?= htmlspecialchars($p['nombre']) ?></h4>
+                        <strong style="color: #28a745;">$<?= number_format($p['precio'], 2) ?></strong>
                     </div>
+                    <form method="POST" action="pedidos.php" style="display:flex; gap:5px; margin-top:10px;">
+                        <input type="hidden" name="id_producto" value="<?= $p['id'] ?>">
+                        <input type="number" name="cantidad" value="1" min="1" max="<?= $p['stock'] ?>" style="width:50px; text-align:center;">
+                        <button type="submit" name="agregar_carrito" class="btn btn-green">+ Agregar</button>
+                    </form>
+                </div>
+                <?php endwhile; ?>
+            <?php else: ?>
+                <p>No hay productos registrados con stock disponible.</p>
+            <?php endif; ?>
+        </div>
+
+        <div class="cart-container">
+            <h3>Pedido Actual</h3>
+            <table>
+                <tr><th>Item</th><th>Cant.</th><th>Total</th><th></th></tr>
+                <?php $gran_total = 0; foreach ($_SESSION['carrito'] as $id => $item): $subtotal = $item['precio'] * $item['cantidad']; $gran_total += $subtotal; ?>
+                <tr>
+                    <td><?= htmlspecialchars($item['nombre']) ?></td>
+                    <td><?= $item['cantidad'] ?></td>
+                    <td>$<?= number_format($subtotal, 2) ?></td>
+                    <td><a href="pedidos.php?eliminar_item=<?= $id ?>" class="btn-red">X</a></td>
+                </tr>
                 <?php endforeach; ?>
-            </div>
-        </div>
+            </table>
+            <h4>Total: $<?= number_format($gran_total, 2) ?></h4>
 
-        <!-- FORMULARIO RESUMEN (DERECHA) -->
-        <div class="summary-card">
-            <div class="summary-header">
-                <h3>📋 Detalles del Pedido</h3>
-                <button type="button" class="btn-limpiar" onclick="limpiarPedido()">🗑️ Limpiar</button>
-            </div>
+            <?php if (!empty($_SESSION['carrito'])): ?>
+            <form method="POST" action="pedidos.php">
+                <label><strong>N° de Mesa / Pedido:</strong></label>
+                <select name="mesa" required>
+                    <option value="Mesa 1">Mesa 1</option>
+                    <option value="Mesa 2">Mesa 2</option>
+                    <option value="Mesa 3">Mesa 3</option>
+                    <option value="Mesa 4">Mesa 4</option>
+                    <option value="Mesa 5">Mesa 5</option>
+                    <option value="Para Llevar">Para Llevar</option>
+                </select>
 
-            <form action="guardar_pedido.php" method="POST">
+                <label><strong>Cliente:</strong></label>
+                <input type="text" name="cliente" class="input-text" placeholder="Nombre del Cliente" required>
                 
-                <div class="form-group">
-                    <label>📍 Mesa / Ubicación:</label>
-                    <select name="mesa" required>
-                        <option value="" disabled selected>-- Seleccionar Mesa --</option>
-                        <option value="Mesa 1">Mesa 1</option>
-                        <option value="Mesa 2">Mesa 2</option>
-                        <option value="Mesa 3">Mesa 3</option>
-                        <option value="Mesa 4">Mesa 4</option>
-                        <option value="Mesa 5">Mesa 5</option>
-                        <option value="Para Llevar">Para Llevar</option>
-                    </select>
-                </div>
+                <label><strong>Forma de Pago:</strong></label>
+                <select name="metodo_pago" required>
+                    <option value="Efectivo">💵 Efectivo</option>
+                    <option value="Tarjeta">💳 Tarjeta (Débito / Crédito)</option>
+                </select>
 
-                <div class="form-group">
-                    <label>🛒 Productos Añadidos:</label>
-                    <textarea id="detalles" name="detalles" placeholder="Haz clic en 'Agregar' para sumar platos..." required readonly></textarea>
-                </div>
-
-                <div class="form-group">
-                    <label>💳 Forma de Pago:</label>
-                    <select name="metodo_pago" required>
-                        <option value="Efectivo">💵 Efectivo</option>
-                        <option value="Transferencia">📱 Transferencia</option>
-                        <option value="Tarjeta">💳 Tarjeta (Débito/Crédito)</option>
-                    </select>
-                </div>
-
-                <div class="form-group">
-                    <label>📝 Observaciones (Opcional):</label>
-                    <input type="text" name="nota" placeholder="Ej: Sin mayonesa, bien dorado...">
-                </div>
-
-                <button type="submit" class="btn-submit">🚀 Enviar Pedido a Cocina</button>
+                <label><strong>Paga Con ($):</strong></label>
+                <input type="number" step="0.01" value="<?= $gran_total ?>" name="monto_recibido" class="input-text" required>
+                
+                <button type="submit" name="finalizar_compra" class="btn btn-green">Confirmar Venta y Ticket</button>
             </form>
+            <?php endif; ?>
         </div>
-
     </div>
-
-    <script>
-        function agregarProducto(nombre) {
-            let area = document.getElementById("detalles");
-            if (area.value.trim().length > 0) {
-                area.value += ", " + nombre;
-            } else {
-                area.value = nombre;
-            }
-        }
-
-        function limpiarPedido() {
-            document.getElementById("detalles").value = "";
-        }
-    </script>
 </body>
 </html>

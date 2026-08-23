@@ -56,9 +56,11 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
         <label>Puesto / Rol:</label>
         <select name="rol" required>
-            <option value="Mesero">Mesero</option>
-            <option value="Administrador">Administrador</option>
-        </select>
+    <option value="Mesero">Mesero</option>
+    <option value="Cocinero">Cocinero</option>
+    <option value="Parrillero">Parrillero</option>
+    <option value="Administrador">Administrador</option>
+</select>
 
         <button type="submit" class="btn">Registrar Empleado</button>
     </form>

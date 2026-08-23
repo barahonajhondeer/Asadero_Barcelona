@@ -24,9 +24,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
           header("Location: usuarios.php"); 
       } elseif ($rol == 'cocinero' || $rol == 'parrillero') {
           // El cocinero va directamente al monitor de cocina
-          header("Location: admin.php"); 
+          header("Location: despachar.php"); 
       } else {
-          // CUALQUIER OTRO ROL (COMO MESERO) VA A PEDIDOS.PHP (Antes era index.php)
+          // CUALQUIER OTRO ROL (COMO MESERO) VA A PEDIDOS.PHP
           header("Location: pedidos.php"); 
       }
       exit();
